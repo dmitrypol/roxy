@@ -1,4 +1,4 @@
-use bytes::Bytes;
+use std::fmt::{self, Display, Formatter};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -18,6 +18,21 @@ pub(crate) struct StatsSnapshot {
     pub(crate) local_commands: u64,
     pub(crate) forwarded_requests: u64,
     pub(crate) upstream_failures: u64,
+}
+
+impl Display for StatsSnapshot {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "# Roxy Stats\r\nuptime_seconds:{}\r\nactive_clients:{}\r\ntotal_requests:{}\r\nlocal_commands:{}\r\nforwarded_requests:{}\r\nupstream_failures:{}\r\n",
+            self.uptime_seconds,
+            self.active_clients,
+            self.total_requests,
+            self.local_commands,
+            self.forwarded_requests,
+            self.upstream_failures,
+        )
+    }
 }
 
 pub(crate) struct Stats;
@@ -67,23 +82,28 @@ impl Drop for ClientGuard {
     }
 }
 
-pub(crate) fn stats_response() -> Bytes {
-    let stats = Stats::snapshot();
-    let body = format!(
-        "# Roxy Stats\r\nuptime_seconds:{}\r\nactive_clients:{}\r\ntotal_requests:{}\r\nlocal_commands:{}\r\nforwarded_requests:{}\r\nupstream_failures:{}\r\n",
-        stats.uptime_seconds,
-        stats.active_clients,
-        stats.total_requests,
-        stats.local_commands,
-        stats.forwarded_requests,
-        stats.upstream_failures,
-    );
-    Bytes::from(format!("${}\r\n{}\r\n", body.len(), body))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{ClientGuard, Stats};
+    use super::{ClientGuard, Stats, StatsSnapshot};
+
+    #[test]
+    fn displays_all_statistics() {
+        let text = StatsSnapshot {
+            uptime_seconds: 1,
+            active_clients: 2,
+            total_requests: 3,
+            local_commands: 4,
+            forwarded_requests: 5,
+            upstream_failures: 6,
+        }
+        .to_string();
+        assert!(text.contains("uptime_seconds:1"));
+        assert!(text.contains("active_clients:2"));
+        assert!(text.contains("total_requests:3"));
+        assert!(text.contains("local_commands:4"));
+        assert!(text.contains("forwarded_requests:5"));
+        assert!(text.contains("upstream_failures:6"));
+    }
 
     #[test]
     fn tracks_active_clients_for_guard_lifetime() {

@@ -9,7 +9,8 @@ impl Command for StatsCommand {
     }
 
     fn execute(&self) -> bytes::Bytes {
-        super::super::stats::stats_response()
+        let body = super::super::stats::Stats::snapshot().to_string();
+        bytes::Bytes::from(format!("${}\r\n{}\r\n", body.len(), body))
     }
 }
 
@@ -18,7 +19,7 @@ mod tests {
     use super::{Command, COMMAND};
 
     #[test]
-    fn includes_proxy_statistics_in_stats_response() {
+    fn includes_proxy_statistics_in_command_response() {
         let response = String::from_utf8(COMMAND.execute().to_vec()).unwrap();
         assert!(response.contains("active_clients:"));
         assert!(response.contains("total_requests:"));

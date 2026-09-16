@@ -10,6 +10,15 @@ pub struct Config {
     listen: SocketAddr,
     #[getset(get = "pub")]
     upstream: SocketAddr,
+    #[getset(get = "pub")]
+    #[serde(default = "default_monitor")]
+    monitor: SocketAddr,
+}
+
+fn default_monitor() -> SocketAddr {
+    "127.0.0.1:8080"
+        .parse()
+        .expect("default monitor address is valid")
 }
 
 pub fn load_config(path: impl AsRef<Path>) -> io::Result<Config> {
@@ -45,11 +54,13 @@ mod tests {
             Config {
                 listen: "127.0.0.1:1234".parse().unwrap(),
                 upstream: "127.0.0.1:6379".parse().unwrap(),
+                monitor: "127.0.0.1:8080".parse().unwrap(),
             }
         );
         let config = load_config(&path).unwrap();
         assert_eq!(*config.listen(), "127.0.0.1:1234".parse().unwrap());
         assert_eq!(*config.upstream(), "127.0.0.1:6379".parse().unwrap());
+        assert_eq!(*config.monitor(), "127.0.0.1:8080".parse().unwrap());
     }
 
     #[test]
