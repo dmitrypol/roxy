@@ -59,3 +59,67 @@ pub async fn run_listener(listener: TcpListener, upstream: SocketAddr) -> io::Re
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::serve_connection;
+    use crate::RespCodec;
+    use bytes::Bytes;
+    use futures_util::{SinkExt, StreamExt};
+    use std::time::Duration;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::time::timeout;
+    use tokio_util::codec::Framed;
+
+    #[tokio::test]
+    async fn handles_ping_locally_without_connecting_upstream() {
+        let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_address = client_listener.local_addr().unwrap();
+        let client_task = tokio::spawn(async move {
+            let stream = TcpStream::connect(client_address).await.unwrap();
+            let mut client = Framed::new(stream, RespCodec);
+            client
+                .send(Bytes::from_static(b"*1\r\n$4\r\nPING\r\n"))
+                .await
+                .unwrap();
+            client.next().await.unwrap().unwrap()
+        });
+        let (server_stream, _) = client_listener.accept().await.unwrap();
+        let server_task = tokio::spawn(serve_connection(
+            server_stream,
+            upstream.local_addr().unwrap(),
+        ));
+
+        assert_eq!(client_task.await.unwrap(), Bytes::from_static(b"+PONG\r\n"));
+        assert!(
+            timeout(Duration::from_millis(50), upstream.accept())
+                .await
+                .is_err()
+        );
+        server_task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn reports_upstream_connect_failure() {
+        let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream = unused.local_addr().unwrap();
+        drop(unused);
+
+        let client_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client_address = client_listener.local_addr().unwrap();
+        let client_task = tokio::spawn(async move {
+            let stream = TcpStream::connect(client_address).await.unwrap();
+            let mut client = Framed::new(stream, RespCodec);
+            client
+                .send(Bytes::from_static(b"*1\r\n$3\r\nGET\r\n"))
+                .await
+                .unwrap();
+        });
+        let (server_stream, _) = client_listener.accept().await.unwrap();
+        let result = serve_connection(server_stream, upstream).await;
+
+        assert!(result.is_err());
+        client_task.await.unwrap();
+    }
+}
