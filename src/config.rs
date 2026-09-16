@@ -2,7 +2,7 @@ use getset::Getters;
 use serde::Deserialize;
 use std::{fs, io, net::SocketAddr, path::Path};
 
-pub const CONFIG_FILE: &str = "config.toml";
+pub(crate) const CONFIG_FILE: &str = "config.toml";
 
 #[derive(Debug, Deserialize, Getters, PartialEq, Eq)]
 pub struct Config {
@@ -23,10 +23,6 @@ pub fn load_config(path: impl AsRef<Path>) -> io::Result<Config> {
         )
     })?;
     toml::from_str(&text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-pub fn load_current_config() -> io::Result<Config> {
-    load_config(CONFIG_FILE)
 }
 
 #[cfg(test)]

@@ -7,7 +7,23 @@ use std::{io, net::SocketAddr};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
 
-pub(crate) async fn serve_connection(client: TcpStream, upstream: SocketAddr) -> io::Result<()> {
+pub async fn run_listener(listener: TcpListener, upstream: SocketAddr) -> io::Result<()> {
+    Stats::initialize();
+    loop {
+        match listener.accept().await {
+            Ok((client, _peer)) => {
+                tokio::spawn(async move {
+                    if let Err(error) = serve_connection(client, upstream).await {
+                        eprintln!("proxy connection failed: {error}");
+                    }
+                });
+            }
+            Err(error) => eprintln!("proxy accept failed: {error}"),
+        }
+    }
+}
+
+async fn serve_connection(client: TcpStream, upstream: SocketAddr) -> io::Result<()> {
     let _client_guard = ClientGuard::new();
     let mut client = Framed::new(client, RespCodec);
     let mut upstream_connection = None;
@@ -42,22 +58,6 @@ pub(crate) async fn serve_connection(client: TcpStream, upstream: SocketAddr) ->
         }
     }
     Ok(())
-}
-
-pub async fn run_listener(listener: TcpListener, upstream: SocketAddr) -> io::Result<()> {
-    Stats::initialize();
-    loop {
-        match listener.accept().await {
-            Ok((client, _peer)) => {
-                tokio::spawn(async move {
-                    if let Err(error) = serve_connection(client, upstream).await {
-                        eprintln!("proxy connection failed: {error}");
-                    }
-                });
-            }
-            Err(error) => eprintln!("proxy accept failed: {error}"),
-        }
-    }
 }
 
 #[cfg(test)]

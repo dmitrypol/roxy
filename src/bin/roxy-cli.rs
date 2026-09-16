@@ -9,7 +9,7 @@ use tokio_util::codec::Framed;
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let args = RoxyCliArgs::parse();
-    let address: SocketAddr = format!("{}:{}", args.host, args.port)
+    let address: SocketAddr = format!("{}:{}", args.host(), args.port())
         .parse()
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
     let stream = TcpStream::connect(address).await?;

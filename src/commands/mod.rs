@@ -5,9 +5,6 @@ pub(crate) struct CommandInfo {
 
 pub(crate) trait Command: Sync {
     fn info(&self) -> CommandInfo;
-    fn name(&self) -> &'static str {
-        self.info().name
-    }
     fn execute(&self) -> bytes::Bytes;
 }
 
@@ -16,7 +13,7 @@ include!(concat!(env!("OUT_DIR"), "/command_registry.rs"));
 pub(crate) fn dispatch(name: &str) -> Option<bytes::Bytes> {
     COMMANDS
         .iter()
-        .find(|command| command.name().eq_ignore_ascii_case(name))
+        .find(|command| command.info().name.eq_ignore_ascii_case(name))
         .map(|command| command.execute())
 }
 
@@ -28,7 +25,7 @@ mod tests {
         assert_eq!(
             COMMANDS
                 .iter()
-                .map(|command| command.name())
+                .map(|command| command.info().name)
                 .collect::<Vec<_>>(),
             ["PING", "STATS"]
         );
