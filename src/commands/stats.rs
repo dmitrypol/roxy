@@ -1,24 +1,24 @@
 use super::{Command, CommandInfo};
 
-pub(crate) struct InfoCommand;
-pub(crate) static COMMAND: InfoCommand = InfoCommand;
+pub(crate) struct StatsCommand;
+pub(crate) static COMMAND: StatsCommand = StatsCommand;
 
-impl Command for InfoCommand {
+impl Command for StatsCommand {
     fn info(&self) -> CommandInfo {
-        CommandInfo { name: "INFO" }
+        CommandInfo { name: "STATS" }
     }
 
     fn execute(&self) -> bytes::Bytes {
-        super::super::stats::info_response()
+        super::super::stats::stats_response()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMAND, Command};
+    use super::{Command, COMMAND};
 
     #[test]
-    fn includes_proxy_statistics_in_info_response() {
+    fn includes_proxy_statistics_in_stats_response() {
         let response = String::from_utf8(COMMAND.execute().to_vec()).unwrap();
         assert!(response.contains("active_clients:"));
         assert!(response.contains("total_requests:"));

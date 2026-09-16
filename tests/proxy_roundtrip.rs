@@ -37,13 +37,13 @@ async fn responds_to_ping_without_opening_an_upstream_connection() {
 }
 
 #[tokio::test]
-async fn serves_info_with_proxy_statistics() {
+async fn serves_stats_with_proxy_statistics() {
     let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = start_proxy(upstream.local_addr().unwrap()).await;
     let mut client = Framed::new(TcpStream::connect(proxy).await.unwrap(), RespCodec);
 
     client
-        .send(Bytes::from_static(b"*1\r\n$4\r\nINFO\r\n"))
+        .send(Bytes::from_static(b"*1\r\n$5\r\nSTATS\r\n"))
         .await
         .unwrap();
     let response = client.next().await.unwrap().unwrap();

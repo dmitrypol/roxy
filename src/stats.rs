@@ -67,7 +67,7 @@ impl Drop for ClientGuard {
     }
 }
 
-pub(crate) fn info_response() -> Bytes {
+pub(crate) fn stats_response() -> Bytes {
     let stats = Stats::snapshot();
     let body = format!(
         "# Roxy Stats\r\nuptime_seconds:{}\r\nactive_clients:{}\r\ntotal_requests:{}\r\nlocal_commands:{}\r\nforwarded_requests:{}\r\nupstream_failures:{}\r\n",

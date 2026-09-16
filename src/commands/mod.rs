@@ -23,14 +23,14 @@ pub(crate) fn dispatch(name: &str) -> Option<bytes::Bytes> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn generated_registry_contains_ping() {
+    fn generated_registry_contains_ping_and_stats() {
         use super::COMMANDS;
         assert_eq!(
             COMMANDS
                 .iter()
                 .map(|command| command.name())
                 .collect::<Vec<_>>(),
-            ["INFO", "PING"]
+            ["PING", "STATS"]
         );
     }
 }
