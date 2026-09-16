@@ -3,4 +3,23 @@ name = "roxy"
 version = "0.1.0"
 edition = "2024"
 
+[lib]
+name = "roxy"
+path = "src/lib.rs"
+
 [dependencies]
+clap = { version = "4", features = ["derive"] }
+getset = "0.1.7"
+tokio = { version = "1", features = ["macros", "net", "io-util", "rt-multi-thread", "sync", "time"] }
+bytes = "1"
+redis-protocol = { version = "6", features = ["codec", "bytes", "resp2", "resp3"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+futures-util = { version = "0.3", features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+rstest = "0.27"
+tempfile = "3"

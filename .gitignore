@@ -2,3 +2,5 @@
 .idea/*
 tmp/*
 docs/superpowers/*
+roxy-cli
+roxy-server

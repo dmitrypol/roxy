@@ -1,0 +1,16 @@
+use clap::Parser;
+use roxy::{RoxyArgs, load_config, run_listener};
+use tokio::net::TcpListener;
+
+#[tokio::main(flavor = "multi_thread")]
+async fn main() -> std::io::Result<()> {
+    let args = RoxyArgs::parse();
+    let config = load_config(args.config)?;
+    let listener = TcpListener::bind(*config.listen()).await?;
+    eprintln!(
+        "roxy-server listening on {} -> {}",
+        config.listen(),
+        config.upstream()
+    );
+    run_listener(listener, *config.upstream()).await
+}

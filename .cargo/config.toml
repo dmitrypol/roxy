@@ -1,0 +1,2 @@
+[alias]
+rxb = ["run", "--quiet", "--release", "--bin", "roxy-build"]
