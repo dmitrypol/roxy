@@ -8,12 +8,12 @@ pub(crate) trait Command: Sync {
     fn name(&self) -> &'static str {
         self.info().name
     }
-    fn execute(&self) -> &'static [u8];
+    fn execute(&self) -> bytes::Bytes;
 }
 
 include!(concat!(env!("OUT_DIR"), "/command_registry.rs"));
 
-pub(crate) fn dispatch(name: &str) -> Option<&'static [u8]> {
+pub(crate) fn dispatch(name: &str) -> Option<bytes::Bytes> {
     COMMANDS
         .iter()
         .find(|command| command.name().eq_ignore_ascii_case(name))
@@ -30,7 +30,7 @@ mod tests {
                 .iter()
                 .map(|command| command.name())
                 .collect::<Vec<_>>(),
-            ["PING"]
+            ["INFO", "PING"]
         );
     }
 }

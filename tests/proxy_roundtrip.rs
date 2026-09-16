@@ -37,6 +37,35 @@ async fn responds_to_ping_without_opening_an_upstream_connection() {
 }
 
 #[tokio::test]
+async fn serves_info_with_proxy_statistics() {
+    let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = start_proxy(upstream.local_addr().unwrap()).await;
+    let mut client = Framed::new(TcpStream::connect(proxy).await.unwrap(), RespCodec);
+
+    client
+        .send(Bytes::from_static(b"*1\r\n$4\r\nINFO\r\n"))
+        .await
+        .unwrap();
+    let response = client.next().await.unwrap().unwrap();
+    let response = String::from_utf8(response.to_vec()).unwrap();
+    for field in [
+        "active_clients:",
+        "total_requests:",
+        "local_commands:",
+        "forwarded_requests:",
+        "upstream_failures:",
+        "uptime_seconds:",
+    ] {
+        assert!(response.contains(field), "missing {field} in {response:?}");
+    }
+    assert!(
+        timeout(Duration::from_millis(50), upstream.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn forwards_unknown_requests_and_responses_byte_for_byte() {
     let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let upstream_address = upstream.local_addr().unwrap();

@@ -8,8 +8,8 @@ impl Command for PingCommand {
         CommandInfo { name: "PING" }
     }
 
-    fn execute(&self) -> &'static [u8] {
-        b"+PONG\r\n"
+    fn execute(&self) -> bytes::Bytes {
+        bytes::Bytes::from_static(b"+PONG\r\n")
     }
 }
 
@@ -23,7 +23,7 @@ mod tests {
     #[case("ping")]
     #[case("PiNg")]
     fn dispatches_ping_without_case_sensitivity(#[case] name: &str) {
-        assert_eq!(dispatch(name), Some(b"+PONG\r\n".as_slice()));
+        assert_eq!(dispatch(name), Some(bytes::Bytes::from_static(b"+PONG\r\n")));
     }
 
     #[test]
