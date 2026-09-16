@@ -11,14 +11,7 @@ pub struct Config {
     #[getset(get = "pub")]
     upstream: SocketAddr,
     #[getset(get = "pub")]
-    #[serde(default = "default_monitor")]
     monitor: SocketAddr,
-}
-
-fn default_monitor() -> SocketAddr {
-    "127.0.0.1:8080"
-        .parse()
-        .expect("default monitor address is valid")
 }
 
 pub fn load_config(path: impl AsRef<Path>) -> io::Result<Config> {
@@ -46,7 +39,7 @@ mod tests {
         let path = directory.path().join("config.toml");
         std::fs::write(
             &path,
-            "listen = \"127.0.0.1:1234\"\nupstream = \"127.0.0.1:6379\"\n",
+            "listen = \"127.0.0.1:1234\"\nupstream = \"127.0.0.1:6379\"\nmonitor = \"127.0.0.1:8080\"\n",
         )
         .unwrap();
         assert_eq!(
@@ -67,12 +60,28 @@ mod tests {
     fn rejects_an_invalid_socket_address() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.toml");
-        std::fs::write(&path, "listen = \"bad\"\nupstream = \"127.0.0.1:6379\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "listen = \"bad\"\nupstream = \"127.0.0.1:6379\"\nmonitor = \"127.0.0.1:8080\"\n",
+        )
+        .unwrap();
         assert!(
             load_config(&path)
                 .unwrap_err()
                 .to_string()
                 .contains("listen")
         );
+    }
+
+    #[test]
+    fn requires_monitor_address() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "listen = \"127.0.0.1:1234\"\nupstream = \"127.0.0.1:6379\"\n",
+        )
+        .unwrap();
+        assert!(load_config(&path).is_err());
     }
 }
