@@ -4,6 +4,23 @@ use std::{
 };
 
 fn main() {
+    let git_commit = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .ok()
+        .and_then(|output| {
+            if output.status.success() {
+                String::from_utf8(output.stdout).ok()
+            } else {
+                None
+            }
+        })
+        .map(|commit| commit.trim().to_owned())
+        .filter(|commit| !commit.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned());
+    println!("cargo:rustc-env=ROXY_GIT_COMMIT={git_commit}");
+    println!("cargo:rerun-if-changed=.git/HEAD");
+
     let directory = Path::new("src/commands");
     println!("cargo:rerun-if-changed={}", directory.display());
     let mut modules = Vec::new();

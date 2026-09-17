@@ -1,53 +1,38 @@
 use crate::stats::Stats;
+use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
 use std::io;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
-
-const MAX_REQUEST_LENGTH: usize = 8 * 1024;
+use tokio::net::TcpListener;
 
 pub async fn run_monitor(listener: TcpListener) -> io::Result<()> {
-    loop {
-        let (stream, _) = listener.accept().await?;
-        tokio::spawn(async move {
-            if let Err(error) = handle_connection(stream).await {
-                eprintln!("monitor connection failed: {error}");
-            }
-        });
-    }
+    axum::serve(listener, router())
+        .await
+        .map_err(io::Error::other)
 }
 
-async fn handle_connection(stream: TcpStream) -> io::Result<()> {
-    let (read_half, mut write_half) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
-    let mut request_line = String::new();
-    let bytes = reader.read_line(&mut request_line).await?;
-    let (status, body, content_type) = if bytes == 0 || bytes > MAX_REQUEST_LENGTH {
-        (
-            "400 Bad Request",
-            String::from("bad request"),
-            "text/plain; charset=utf-8",
-        )
-    } else {
-        match request_line
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .as_slice()
-        {
-            ["GET", "/stats", _] => ("200 OK", stats_body(), "application/json"),
-            [method, _, _] if *method != "GET" => (
-                "405 Method Not Allowed",
-                String::new(),
-                "text/plain; charset=utf-8",
-            ),
-            _ => ("404 Not Found", String::new(), "text/plain; charset=utf-8"),
-        }
-    };
-    let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    write_half.write_all(response.as_bytes()).await?;
-    write_half.shutdown().await
+fn router() -> Router {
+    Router::new()
+        .route("/stats", get(stats_handler))
+        .route("/info", get(info_handler))
+}
+
+async fn stats_handler() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        stats_body(),
+    )
+}
+
+async fn info_handler() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        format!(
+            "{{\"version\":\"{}\",\"git_commit\":\"{}\"}}",
+            env!("CARGO_PKG_VERSION"),
+            env!("ROXY_GIT_COMMIT"),
+        ),
+    )
 }
 
 fn stats_body() -> String {
@@ -65,36 +50,28 @@ fn stats_body() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::handle_connection;
-    use std::io::Read;
-    use std::net::TcpListener;
-    use std::thread;
-
-    fn request(raw: &[u8]) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = thread::spawn(move || {
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            let (stream, _) = listener.accept().unwrap();
-            stream.set_nonblocking(true).unwrap();
-            runtime.block_on(async {
-                let stream = tokio::net::TcpStream::from_std(stream).unwrap();
-                handle_connection(stream).await.unwrap();
-            });
-        });
-        let mut client = std::net::TcpStream::connect(address).unwrap();
-        std::io::Write::write_all(&mut client, raw).unwrap();
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        server.join().unwrap();
-        response
+    #[test]
+    fn builds_an_axum_stats_router() {
+        let _router = super::router();
     }
 
-    #[test]
-    fn serves_stats_as_json() {
-        let response = request(b"GET /stats HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert!(response.contains("Content-Type: application/json\r\n"));
+    use super::router;
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn serves_stats_as_json() {
+        let response = router()
+            .oneshot(Request::get("/stats").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
         for field in [
             "\"uptime_seconds\":",
             "\"active_clients\":",
@@ -103,13 +80,36 @@ mod tests {
             "\"forwarded_requests\":",
             "\"upstream_failures\":",
         ] {
-            assert!(response.contains(field));
+            assert!(body.contains(field));
         }
     }
 
-    #[test]
-    fn rejects_non_get_and_unknown_paths() {
-        assert!(request(b"POST /stats HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 405"));
-        assert!(request(b"GET /other HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
+    #[tokio::test]
+    async fn serves_version_and_git_commit_info() {
+        let response = router()
+            .oneshot(Request::get("/info").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("\"version\":\""));
+        assert!(body.contains("\"git_commit\":\""));
+    }
+
+    #[tokio::test]
+    async fn rejects_non_get_and_unknown_paths() {
+        let post = router()
+            .oneshot(Request::post("/stats").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(post.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        let other = router()
+            .oneshot(Request::get("/other").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(other.status(), StatusCode::NOT_FOUND);
     }
 }
