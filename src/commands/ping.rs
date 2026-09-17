@@ -1,17 +1,4 @@
-use super::{Command, CommandInfo};
-
-pub(crate) struct PingCommand;
-pub(crate) static COMMAND: PingCommand = PingCommand;
-
-impl Command for PingCommand {
-    fn info(&self) -> CommandInfo {
-        CommandInfo { name: "PING" }
-    }
-
-    fn execute(&self) -> bytes::Bytes {
-        bytes::Bytes::from_static(b"+PONG\r\n")
-    }
-}
+define_command!("PING", b"+PONG\r\n");
 
 #[cfg(test)]
 mod tests {
