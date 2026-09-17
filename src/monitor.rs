@@ -1,7 +1,31 @@
 use crate::stats::Stats;
-use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
+use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::get};
+use chrono::{SecondsFormat, Utc};
 use std::io;
 use tokio::net::TcpListener;
+
+#[derive(serde::Serialize)]
+struct Info {
+    version: &'static str,
+    git_commit: &'static str,
+    process_id: u32,
+    architecture: &'static str,
+    os: &'static str,
+    current_server_time: String,
+}
+
+impl Info {
+    fn current() -> Self {
+        Self {
+            version: env!("CARGO_PKG_VERSION"),
+            git_commit: env!("ROXY_GIT_COMMIT"),
+            process_id: std::process::id(),
+            architecture: std::env::consts::ARCH,
+            os: std::env::consts::OS,
+            current_server_time: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        }
+    }
+}
 
 pub async fn run_monitor(listener: TcpListener) -> io::Result<()> {
     axum::serve(listener, router())
@@ -16,40 +40,42 @@ fn router() -> Router {
 }
 
 async fn stats_handler() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        stats_body(),
-    )
+    (StatusCode::OK, Json(Stats::snapshot()))
 }
 
 async fn info_handler() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        format!(
-            "{{\"version\":\"{}\",\"git_commit\":\"{}\"}}",
-            env!("CARGO_PKG_VERSION"),
-            env!("ROXY_GIT_COMMIT"),
-        ),
-    )
-}
-
-fn stats_body() -> String {
-    let stats = Stats::snapshot();
-    format!(
-        "{{\"uptime_seconds\":{},\"active_clients\":{},\"total_requests\":{},\"local_commands\":{},\"forwarded_requests\":{},\"upstream_failures\":{}}}",
-        stats.uptime_seconds,
-        stats.active_clients,
-        stats.total_requests,
-        stats.local_commands,
-        stats.forwarded_requests,
-        stats.upstream_failures,
-    )
+    (StatusCode::OK, Json(Info::current()))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn builds_current_info() {
+        let info = super::Info::current();
+        assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(info.git_commit, env!("ROXY_GIT_COMMIT"));
+        assert_eq!(info.process_id, std::process::id());
+        assert_eq!(info.architecture, std::env::consts::ARCH);
+        assert_eq!(info.os, std::env::consts::OS);
+        let parsed = chrono::DateTime::parse_from_rfc3339(&info.current_server_time).unwrap();
+        assert_eq!(parsed.offset().local_minus_utc(), 0);
+    }
+
+    #[test]
+    fn serializes_info_payload_as_json() {
+        let info = super::Info {
+            version: "0.1.0",
+            git_commit: "test-commit",
+            process_id: 1,
+            architecture: "test-arch",
+            os: "test-os",
+            current_server_time: "2026-09-17T12:34:56Z".to_owned(),
+        };
+        let json = serde_json::to_string(&info).unwrap();
+        assert!(json.contains("\"version\":\"0.1.0\""));
+        assert!(json.contains("\"current_server_time\":\"2026-09-17T12:34:56Z\""));
+    }
+
     #[test]
     fn builds_an_axum_stats_router() {
         let _router = super::router();
@@ -96,6 +122,24 @@ mod tests {
         let body = String::from_utf8(body.to_vec()).unwrap();
         assert!(body.contains("\"version\":\""));
         assert!(body.contains("\"git_commit\":\""));
+        assert!(body.contains(&format!("\"process_id\":{}", std::process::id())));
+        assert!(body.contains(&format!("\"architecture\":\"{}\"", std::env::consts::ARCH)));
+        assert!(body.contains(&format!("\"os\":\"{}\"", std::env::consts::OS)));
+        assert!(body.contains("\"current_server_time\":\""));
+        let current_server_time = body
+            .split("\"current_server_time\":\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        assert_eq!(
+            chrono::DateTime::parse_from_rfc3339(current_server_time)
+                .unwrap()
+                .offset()
+                .local_minus_utc(),
+            0
+        );
     }
 
     #[tokio::test]

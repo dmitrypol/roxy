@@ -10,7 +10,7 @@ static LOCAL_COMMANDS: AtomicU64 = AtomicU64::new(0);
 static FORWARDED_REQUESTS: AtomicU64 = AtomicU64::new(0);
 static UPSTREAM_FAILURES: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
 pub(crate) struct StatsSnapshot {
     pub(crate) uptime_seconds: u64,
     pub(crate) active_clients: u64,
@@ -103,6 +103,13 @@ mod tests {
         assert!(text.contains("local_commands:4"));
         assert!(text.contains("forwarded_requests:5"));
         assert!(text.contains("upstream_failures:6"));
+    }
+
+    #[test]
+    fn serializes_statistics_as_json() {
+        let json = serde_json::to_string(&Stats::snapshot()).unwrap();
+        assert!(json.contains("\"uptime_seconds\":"));
+        assert!(json.contains("\"active_clients\":"));
     }
 
     #[test]
