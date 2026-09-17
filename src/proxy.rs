@@ -6,6 +6,7 @@ use futures_util::{SinkExt, StreamExt};
 use std::{io, net::SocketAddr};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::Framed;
+use tracing::{error, info, warn};
 
 pub async fn run_listener(listener: TcpListener, upstream: SocketAddr) -> io::Result<()> {
     Stats::initialize();
@@ -14,20 +15,33 @@ pub async fn run_listener(listener: TcpListener, upstream: SocketAddr) -> io::Re
             Ok((client, _peer)) => {
                 tokio::spawn(async move {
                     if let Err(error) = serve_connection(client, upstream).await {
-                        eprintln!("proxy connection failed: {error}");
+                        error!(%error, %upstream, "proxy connection failed");
                     }
                 });
             }
-            Err(error) => eprintln!("proxy accept failed: {error}"),
+            Err(error) => warn!(%error, "proxy accept failed"),
         }
     }
 }
 
 async fn serve_connection(client: TcpStream, upstream: SocketAddr) -> io::Result<()> {
+    let client_address = client.peer_addr().ok();
     let _client_guard = ClientGuard::new();
+    info!(client = ?client_address, %upstream, "client connected");
     let mut client = Framed::new(client, RespCodec);
     let mut upstream_connection = None;
-    while let Some(request) = client.next().await.transpose()? {
+    loop {
+        let request = match client.next().await {
+            Some(Ok(request)) => request,
+            Some(Err(error)) => {
+                warn!(client = ?client_address, %error, "malformed RESP request");
+                return Err(error);
+            }
+            None => {
+                info!(client = ?client_address, "client disconnected");
+                return Ok(());
+            }
+        };
         Stats::record_request();
         if let Some(response) = command_name(&request)?.and_then(|name| dispatch(&name)) {
             Stats::record_local_command();
@@ -36,8 +50,9 @@ async fn serve_connection(client: TcpStream, upstream: SocketAddr) -> io::Result
         }
         if upstream_connection.is_none() {
             upstream_connection = Some(Framed::new(
-                TcpStream::connect(upstream).await.inspect_err(|_| {
+                TcpStream::connect(upstream).await.inspect_err(|error| {
                     Stats::record_upstream_failure();
+                    warn!(client = ?client_address, %upstream, %error, "upstream connection failed");
                 })?,
                 RespCodec,
             ));
@@ -46,18 +61,23 @@ async fn serve_connection(client: TcpStream, upstream: SocketAddr) -> io::Result
         Stats::record_forwarded_request();
         if let Err(error) = connection.send(request).await {
             Stats::record_upstream_failure();
+            warn!(client = ?client_address, %upstream, %error, "upstream write failed");
             return Err(error);
         }
-        if let Some(response) = connection.next().await.transpose().inspect_err(|_| {
+        if let Some(response) = connection.next().await.transpose().inspect_err(|error| {
             Stats::record_upstream_failure();
+            warn!(client = ?client_address, %upstream, %error, "upstream read failed");
         })? {
-            client.send(response).await?;
+            if let Err(error) = client.send(response).await {
+                warn!(client = ?client_address, %error, "client write failed");
+                return Err(error);
+            }
         } else {
             Stats::record_upstream_failure();
+            warn!(client = ?client_address, %upstream, "upstream disconnected");
             return Ok(());
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
